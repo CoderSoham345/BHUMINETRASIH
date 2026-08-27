@@ -16,6 +16,11 @@ export type ScreenId =
   | 'gis_map'
   | 'land_records'
   | 'record_details'
+  | 'add_record'
+  | 'survey_dimensions'
+  | 'dispute_center'
+  | 'document_center'
+  | 'land_history'
   | 'blockchain_verification'
   | 'history_timeline'
   | 'anomaly_center'
@@ -32,6 +37,7 @@ export type ScreenId =
   | 'acquisition_intelligence'
   | 'data_quality'
   | 'dataset_versions'
+  | 'help_authorities'
   | 'settings'
   | 'methodology';
 

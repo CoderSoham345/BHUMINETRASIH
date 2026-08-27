@@ -27,6 +27,13 @@ import { VillageComparisonScreen } from './components/screens/VillageComparisonS
 import { CitizenComplaintScreen } from './components/screens/CitizenComplaintScreen';
 import { AuditLogScreen } from './components/screens/AuditLogScreen';
 import { DatasetInspectionScreen } from './components/screens/DatasetInspectionScreen';
+import { SurveyDimensionScreen } from './components/screens/SurveyDimensionScreen';
+import { DisputeCenterScreen } from './components/screens/DisputeCenterScreen';
+import { DocumentCenterScreen } from './components/screens/DocumentCenterScreen';
+import { LandHistoryScreen } from './components/screens/LandHistoryScreen';
+import { DataQualityScreen } from './components/screens/DataQualityScreen';
+import { HelpAuthoritiesScreen } from './components/screens/HelpAuthoritiesScreen';
+import { AddRecordScreen } from './components/screens/AddRecordScreen';
 import { SettingsScreen } from './components/screens/SettingsScreen';
 import { MethodologyScreen } from './components/screens/MethodologyScreen';
 
@@ -61,6 +68,16 @@ const MainScreenRouter: React.FC = () => {
         return <LandRecordsScreen />;
       case 'record_details':
         return <LandRecordDetailScreen />;
+      case 'add_record':
+        return <AddRecordScreen />;
+      case 'survey_dimensions':
+        return <SurveyDimensionScreen />;
+      case 'dispute_center':
+        return <DisputeCenterScreen />;
+      case 'document_center':
+        return <DocumentCenterScreen />;
+      case 'land_history':
+        return <LandHistoryScreen />;
       case 'blockchain_verification':
         return <BlockchainVerificationScreen />;
       case 'history_timeline':
@@ -83,6 +100,10 @@ const MainScreenRouter: React.FC = () => {
         return <AuditLogScreen />;
       case 'dataset_inspection':
         return <DatasetInspectionScreen />;
+      case 'data_quality':
+        return <DataQualityScreen />;
+      case 'help_authorities':
+        return <HelpAuthoritiesScreen />;
       case 'settings':
         return <SettingsScreen />;
       case 'methodology':
