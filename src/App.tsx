@@ -26,6 +26,7 @@ import { ResearchAnalyticsScreen } from './components/screens/ResearchAnalyticsS
 import { VillageComparisonScreen } from './components/screens/VillageComparisonScreen';
 import { CitizenComplaintScreen } from './components/screens/CitizenComplaintScreen';
 import { AuditLogScreen } from './components/screens/AuditLogScreen';
+import { DatasetInspectionScreen } from './components/screens/DatasetInspectionScreen';
 import { SettingsScreen } from './components/screens/SettingsScreen';
 import { MethodologyScreen } from './components/screens/MethodologyScreen';
 
@@ -80,6 +81,8 @@ const MainScreenRouter: React.FC = () => {
         return <CitizenComplaintScreen />;
       case 'audit_logs':
         return <AuditLogScreen />;
+      case 'dataset_inspection':
+        return <DatasetInspectionScreen />;
       case 'settings':
         return <SettingsScreen />;
       case 'methodology':

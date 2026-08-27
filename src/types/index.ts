@@ -28,6 +28,10 @@ export type ScreenId =
   | 'citizen_complaint'
   | 'audit_log'
   | 'audit_logs'
+  | 'dataset_inspection'
+  | 'acquisition_intelligence'
+  | 'data_quality'
+  | 'dataset_versions'
   | 'settings'
   | 'methodology';
 
@@ -112,6 +116,9 @@ export interface LandRecord {
   soilClassification?: string;
   annualTax: string;
   disputeNotes?: string;
+  verificationStatus?: string;
+  acquisitionStatus?: string;
+  coordinates?: { lat: number; lng: number };
 }
 
 export interface BlockchainEvent {

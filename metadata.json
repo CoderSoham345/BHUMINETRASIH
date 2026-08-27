@@ -1,6 +1,6 @@
 {
-  "name": "BHUMI-NETRA",
-  "description": "Trusted Digital Intelligence for Land Governance - SIH 2026 National Platform Prototype with Blockchain Integrity, GIS, and AI Research",
+  "name": "BhoomiSetu",
+  "description": "SIH26019 — National Digital Platform for Research, Policy Innovation, and Evidence-Based Land Governance with Blockchain Integrity, GIS, and AI Research",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

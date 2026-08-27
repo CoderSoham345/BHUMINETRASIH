@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { TrustBadge } from '../common/TrustBadge';
 import {
@@ -21,59 +21,151 @@ import {
   Navigation,
   Globe,
   Share2,
+  AlertTriangle,
+  List,
+  Map as MapIcon,
 } from 'lucide-react';
 import { mockVillages, mockLandRecords } from '../../data/mockData';
+import { LandRecord } from '../../types';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 
 export const GisMapScreen: React.FC = () => {
   const { selectedVillage, setSelectedRecord, navigateTo, t } = useApp();
-
   const village = selectedVillage || mockVillages[0];
 
-  const [activeLayers, setActiveLayers] = useState<{ [key: string]: boolean }>({
-    boundaries: true,
-    landUse: true,
-    agriculture: true,
-    waterBodies: true,
-    infrastructure: true,
-    govtAssets: true,
-    satellite: false,
-    riskZones: true,
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapInstanceRef = useRef<maplibregl.Map | null>(null);
+
+  const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
+  const [activeParcel, setActiveParcel] = useState<LandRecord | null>(mockLandRecords[0]);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [isMapLoading, setIsMapLoading] = useState<boolean>(true);
+
+  const maptilerApiKey = (import.meta as any).env.VITE_MAPTILER_API_KEY;
+
+  // Filter land records
+  const filteredRecords = mockLandRecords.filter((rec) => {
+    const matchesSearch =
+      rec.surveyNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      rec.villageName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      rec.id.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesStatus =
+      selectedStatusFilter === 'all' ||
+      (selectedStatusFilter === 'verified' && rec.verificationStatus === 'Verified') ||
+      (selectedStatusFilter === 'acquired' && rec.acquisitionStatus === 'Acquired') ||
+      (selectedStatusFilter === 'disputed' && rec.status === 'Disputed');
+    return matchesSearch && matchesStatus;
   });
 
-  const [selectedParcel, setSelectedParcel] = useState<string | null>('127/3');
-  const [zoomLevel, setZoomLevel] = useState<number>(15);
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  useEffect(() => {
+    if (!maptilerApiKey || maptilerApiKey.trim() === '') {
+      setMapError('Map configuration required: VITE_MAPTILER_API_KEY is missing from environment variables.');
+      setIsMapLoading(false);
+      return;
+    }
 
-  const toggleLayer = (layerKey: string) => {
-    setActiveLayers((prev) => ({ ...prev, [layerKey]: !prev[layerKey] }));
+    if (!mapContainerRef.current) return;
+
+    try {
+      setIsMapLoading(true);
+      const map = new maplibregl.Map({
+        container: mapContainerRef.current,
+        style: `https://api.maptiler.com/maps/streets-v2/style.json?key=${maptilerApiKey}`,
+        center: [village.coordinates.lng || 75.7139, village.coordinates.lat || 15.3173],
+        zoom: 12.5,
+      });
+
+      mapInstanceRef.current = map;
+
+      map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+      map.on('load', () => {
+        setIsMapLoading(false);
+        setMapError(null);
+
+        // Add markers for records with coordinates
+        filteredRecords.forEach((rec) => {
+          const lat = rec.coordinates?.lat || village.coordinates.lat + (Math.random() - 0.5) * 0.05;
+          const lng = rec.coordinates?.lng || village.coordinates.lng + (Math.random() - 0.5) * 0.05;
+
+          const el = document.createElement('div');
+          el.className = 'w-6 h-6 rounded-full border-2 border-white shadow-md flex items-center justify-center cursor-pointer font-bold text-[10px] text-white';
+          
+          if (rec.acquisitionStatus === 'Acquired') {
+            el.style.backgroundColor = '#dc2626'; // Red for acquired
+          } else if (rec.status === 'Disputed') {
+            el.style.backgroundColor = '#9333ea'; // Purple for disputed
+          } else if (rec.verificationStatus === 'Verified') {
+            el.style.backgroundColor = '#166534'; // Green for verified
+          } else {
+            el.style.backgroundColor = '#d97706'; // Amber for pending
+          }
+          el.innerText = rec.surveyNo.split('/')[0];
+
+          el.addEventListener('click', () => {
+            setActiveParcel(rec);
+            setSelectedRecord(rec);
+          });
+
+          new maplibregl.Marker(el)
+            .setLngLat([lng, lat])
+            .setPopup(
+              new maplibregl.Popup({ offset: 25 }).setHTML(
+                `<div class="p-2 text-xs font-sans">
+                  <strong>Survey No: ${rec.surveyNo}</strong><br/>
+                  Village: ${rec.villageName}<br/>
+                  Area: ${rec.areaHa} Ha<br/>
+                  Status: ${rec.status}
+                </div>`
+              )
+            )
+            .addTo(map);
+        });
+      });
+
+      map.on('error', (e) => {
+        console.error('MapLibre error:', e);
+        setMapError('Map service unavailable — switch to table/list view.');
+        setIsMapLoading(false);
+      });
+
+    } catch (err) {
+      console.error('Failed to initialize map:', err);
+      setMapError('Map initialization failed. Check VITE_MAPTILER_API_KEY.');
+      setIsMapLoading(false);
+    }
+
+    return () => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+      }
+    };
+  }, [maptilerApiKey, village]);
+
+  const resetToKarnataka = () => {
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.flyTo({ center: [75.7139, 15.3173], zoom: 7.2 });
+    }
   };
 
-  const layersList = [
-    { key: 'boundaries', label: 'Village Boundaries (LGD)', color: '#166534' },
-    { key: 'landUse', label: 'Land-Use Classification', color: '#d97706' },
-    { key: 'agriculture', label: 'Agriculture Parcels', color: '#15803d' },
-    { key: 'waterBodies', label: 'Water Bodies & Buffer', color: '#0284c7' },
-    { key: 'infrastructure', label: 'Roads & NH Corridors', color: '#64748b' },
-    { key: 'govtAssets', label: 'Government Properties', color: '#6366f1' },
-    { key: 'satellite', label: 'Satellite Imagery (ISRO Bhuvan)', color: '#0f766e' },
-    { key: 'riskZones', label: 'Risk / Dispute Zones', color: '#dc2626' },
-  ];
-
   return (
-    <div id="gis-map-desktop" className="space-y-4 w-full pb-10 flex flex-col flex-1">
+    <div id="gis-map-screen" className="space-y-4 w-full pb-10 flex flex-col flex-1">
       {/* Top GIS Command Bar */}
-      <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="p-4 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center shadow-xs">
+          <div className="w-10 h-10 rounded-2xl bg-emerald-700 text-white flex items-center justify-center shadow-xs">
             <Compass className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-lg font-extrabold text-zinc-900 dark:text-white">
-                Cadastral GIS Intelligence Command
+                Live Land Map & Cadastral Intelligence
               </h1>
               <span className="text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 px-2 py-0.5 rounded font-mono font-bold">
-                Bhuvan & GeoJSON
+                MapTiler + MapLibre GL
               </span>
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -82,321 +174,286 @@ export const GisMapScreen: React.FC = () => {
           </div>
         </div>
 
-        {/* Search & Tool Buttons */}
+        {/* View mode toggle & search */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3 top-2.5 text-zinc-400" />
             <input
               type="text"
-              placeholder="Search Survey No. (e.g. 127/3)..."
+              placeholder="Search Survey No. or ID..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9 pr-3 py-1.5 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-56"
+              className="pl-9 pr-3 py-1.5 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-52"
             />
           </div>
 
-          <button
-            onClick={() => setZoomLevel((z) => Math.min(z + 1, 18))}
-            className="p-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-100 text-zinc-700 dark:text-zinc-200"
-            title="Zoom In"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => setZoomLevel((z) => Math.max(z - 1, 10))}
-            className="p-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-100 text-zinc-700 dark:text-zinc-200"
-            title="Zoom Out"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
+          <div className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl">
+            <button
+              onClick={() => setViewMode('map')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                viewMode === 'map' ? 'bg-emerald-700 text-white shadow-xs' : 'text-zinc-600 dark:text-zinc-400'
+              }`}
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+              <span>Map View</span>
+            </button>
+            <button
+              onClick={() => setViewMode('list')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                viewMode === 'list' ? 'bg-emerald-700 text-white shadow-xs' : 'text-zinc-600 dark:text-zinc-400'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>List View</span>
+            </button>
+          </div>
 
-          <TrustBadge status="official_source" customText="BHUVAN CADASTRE COMPLIANT" size="sm" />
+          <TrustBadge status="official_source" customText="MAPTILER SECURE" size="sm" />
         </div>
       </div>
 
-      {/* Main Map Stage: Layer Sidebar (25%) + Interactive GIS Map Canvas (50%) + Parcel Detail Panel (25%) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 items-stretch min-h-[560px]">
-        {/* Left Column: Layer Controls (lg:col-span-3) */}
-        <div className="lg:col-span-3 bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-sm p-4 space-y-4 flex flex-col">
-          <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-2.5">
-            <h3 className="font-extrabold text-xs text-zinc-800 dark:text-zinc-200 uppercase tracking-wider flex items-center gap-1.5">
-              <Layers className="w-4 h-4 text-emerald-700" />
-              GIS Layer Stack
-            </h3>
-            <span className="text-[10px] text-zinc-400 font-mono">WGS84</span>
-          </div>
+      {/* Main Content Area */}
+      {viewMode === 'map' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 items-stretch min-h-[580px]">
+          {/* Left Status & Legend Panel */}
+          <div className="lg:col-span-3 bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-sm p-4 space-y-4 flex flex-col">
+            <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-2.5">
+              <h3 className="font-bold text-xs text-zinc-800 dark:text-zinc-200 uppercase tracking-wider flex items-center gap-1.5">
+                <Filter className="w-4 h-4 text-emerald-700" />
+                Status Legend & Filters
+              </h3>
+            </div>
 
-          <div className="space-y-2 flex-1 overflow-y-auto">
-            {layersList.map((layer) => (
-              <label
-                key={layer.key}
-                className={`flex items-center justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-colors ${
-                  activeLayers[layer.key]
-                    ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800/60 text-emerald-950 dark:text-emerald-200 font-semibold'
+            <div className="space-y-2 text-xs">
+              <button
+                onClick={() => setSelectedStatusFilter('all')}
+                className={`w-full flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
+                  selectedStatusFilter === 'all'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 font-bold text-emerald-900 dark:text-emerald-200'
+                    : 'bg-zinc-50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
+                }`}
+              >
+                <span>All Parcels</span>
+                <span className="font-mono bg-zinc-200 dark:bg-zinc-700 px-2 py-0.5 rounded text-[10px]">
+                  {mockLandRecords.length}
+                </span>
+              </button>
+
+              <button
+                onClick={() => setSelectedStatusFilter('verified')}
+                className={`w-full flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
+                  selectedStatusFilter === 'verified'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 font-bold text-emerald-900 dark:text-emerald-200'
                     : 'bg-zinc-50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
                 }`}
               >
                 <div className="flex items-center gap-2">
-                  <span
-                    className="w-3 h-3 rounded-full shrink-0"
-                    style={{ backgroundColor: layer.color }}
-                  />
-                  <span>{layer.label}</span>
+                  <span className="w-3 h-3 rounded-full bg-[#166534]" />
+                  <span>Verified & Clean</span>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={activeLayers[layer.key]}
-                  onChange={() => toggleLayer(layer.key)}
-                  className="rounded text-emerald-600 focus:ring-emerald-500 w-4 h-4"
-                />
-              </label>
-            ))}
-          </div>
+                <span className="font-mono bg-zinc-200 dark:bg-zinc-700 px-2 py-0.5 rounded text-[10px]">
+                  {mockLandRecords.filter((r) => r.verificationStatus === 'Verified').length}
+                </span>
+              </button>
 
-          {/* Quick Base Layer Switcher */}
-          <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
-            <span className="text-[10px] font-bold uppercase text-zinc-400 tracking-wider block">
-              Base Map Mode
-            </span>
-            <div className="grid grid-cols-2 gap-2 text-xs">
               <button
-                onClick={() => setActiveLayers((p) => ({ ...p, satellite: false }))}
-                className={`py-1.5 rounded-xl font-semibold border ${
-                  !activeLayers.satellite
-                    ? 'bg-emerald-700 text-white border-emerald-800'
-                    : 'bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'
+                onClick={() => setSelectedStatusFilter('acquired')}
+                className={`w-full flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
+                  selectedStatusFilter === 'acquired'
+                    ? 'bg-red-50 dark:bg-red-950/40 border-red-300 font-bold text-red-900 dark:text-red-200'
+                    : 'bg-zinc-50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
                 }`}
               >
-                Vector Cadastre
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-[#dc2626]" />
+                  <span>Acquired Land</span>
+                </div>
+                <span className="font-mono bg-zinc-200 dark:bg-zinc-700 px-2 py-0.5 rounded text-[10px]">
+                  {mockLandRecords.filter((r) => r.acquisitionStatus === 'Acquired').length}
+                </span>
               </button>
+
               <button
-                onClick={() => setActiveLayers((p) => ({ ...p, satellite: true }))}
-                className={`py-1.5 rounded-xl font-semibold border ${
-                  activeLayers.satellite
-                    ? 'bg-emerald-700 text-white border-emerald-800'
-                    : 'bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'
+                onClick={() => setSelectedStatusFilter('disputed')}
+                className={`w-full flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
+                  selectedStatusFilter === 'disputed'
+                    ? 'bg-purple-50 dark:bg-purple-950/40 border-purple-300 font-bold text-purple-900 dark:text-purple-200'
+                    : 'bg-zinc-50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
                 }`}
               >
-                Satellite Hybrid
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-[#9333ea]" />
+                  <span>Disputed / Litigation</span>
+                </div>
+                <span className="font-mono bg-zinc-200 dark:bg-zinc-700 px-2 py-0.5 rounded text-[10px]">
+                  {mockLandRecords.filter((r) => r.status === 'Disputed').length}
+                </span>
+              </button>
+            </div>
+
+            <div className="mt-auto pt-4 border-t border-zinc-100 dark:border-zinc-800">
+              <button
+                onClick={resetToKarnataka}
+                className="w-full py-2 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-2"
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                <span>Reset Map to Karnataka View</span>
               </button>
             </div>
           </div>
-        </div>
 
-        {/* Center Column: Interactive Map (lg:col-span-6) */}
-        <div className="lg:col-span-6 bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden flex flex-col relative min-h-[460px]">
-          {/* Top Status Bar on Map */}
-          <div className="absolute top-3 left-3 z-10 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs font-mono flex items-center gap-2 shadow-sm">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Scale 1:{zoomLevel * 1000}</span>
-            <span>•</span>
-            <span className="text-emerald-700 dark:text-emerald-300 font-bold">Centroid: 13.0624° N, 77.5912° E</span>
+          {/* Center: MapLibre Canvas Container */}
+          <div className="lg:col-span-6 bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden flex flex-col relative min-h-[500px]">
+            {mapError ? (
+              <div className="absolute inset-0 bg-zinc-900/90 text-white p-8 flex flex-col items-center justify-center text-center gap-4 z-20">
+                <AlertTriangle className="w-12 h-12 text-amber-400" />
+                <h3 className="text-xl font-bold">Map Service Unavailable</h3>
+                <p className="text-sm text-zinc-300 max-w-md">{mapError}</p>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => setViewMode('list')}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors"
+                  >
+                    Open List View
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {isMapLoading && !mapError && (
+              <div className="absolute inset-0 bg-white/80 dark:bg-zinc-950/80 backdrop-blur-xs flex items-center justify-center z-10">
+                <div className="flex flex-col items-center gap-2">
+                  <div className="w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+                  <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">Loading MapTiler Cadastral Tiles...</span>
+                </div>
+              </div>
+            )}
+
+            <div ref={mapContainerRef} className="w-full flex-1 h-full min-h-[500px]" />
           </div>
 
-          {/* Map SVG Stage */}
-          <div className="flex-1 w-full bg-[#EBF2ED] dark:bg-zinc-950 flex items-center justify-center relative select-none">
-            <svg
-              className="w-full h-full"
-              viewBox="0 0 700 500"
-              preserveAspectRatio="xMidYMid slice"
-            >
-              <defs>
-                <pattern id="gis-grid" width="35" height="35" patternUnits="userSpaceOnUse">
-                  <path d="M 35 0 L 0 0 0 35" fill="none" stroke="currentColor" className="text-emerald-950/5 dark:text-emerald-50/5" strokeWidth="1" />
-                </pattern>
-              </defs>
-
-              <rect width="100%" height="100%" fill="url(#gis-grid)" />
-
-              {/* Village Outer Cadastral Boundary */}
-              {activeLayers.boundaries && (
-                <polygon
-                  points="90,50 450,30 640,100 670,390 460,460 180,430 60,250"
-                  fill="#166534"
-                  fillOpacity="0.05"
-                  stroke="#166534"
-                  strokeWidth="3"
-                  strokeDasharray="8,4"
-                />
-              )}
-
-              {/* Water Body */}
-              {activeLayers.waterBodies && (
-                <g>
-                  <path
-                    d="M 450,150 C 520,130 600,160 580,240 C 560,290 480,270 440,220 Z"
-                    fill="#0284c7"
-                    fillOpacity="0.35"
-                    stroke="#0284c7"
-                    strokeWidth="2"
-                  />
-                  <text x="470" y="210" fill="#0369a1" fontSize="11" fontWeight="bold">
-                    Jakkur Lake Buffer
-                  </text>
-                </g>
-              )}
-
-              {/* Agriculture Zone */}
-              {activeLayers.agriculture && (
-                <g>
-                  <polygon
-                    points="110,80 290,70 310,230 130,220"
-                    fill="#15803d"
-                    fillOpacity="0.25"
-                    stroke="#166534"
-                    strokeWidth="1.5"
-                  />
-                  <text x="170" y="150" fill="#14532d" fontSize="12" fontWeight="bold">
-                    Survey 127
-                  </text>
-                </g>
-              )}
-
-              {/* Target Flagged Parcel 127/3 */}
-              <polygon
-                points="180,120 270,110 280,200 190,190"
-                fill={selectedParcel === '127/3' ? '#dc2626' : '#166534'}
-                fillOpacity="0.4"
-                stroke={selectedParcel === '127/3' ? '#dc2626' : '#166534'}
-                strokeWidth="2.5"
-                className="cursor-pointer transition-all hover:fill-opacity-60"
-                onClick={() => setSelectedParcel('127/3')}
-              />
-              <text x="195" y="160" fill="#991b1b" fontSize="11" fontWeight="bold">
-                127/3 (ALERT)
-              </text>
-
-              {/* Survey 128 (Residential) */}
-              {activeLayers.landUse && (
-                <g>
-                  <polygon
-                    points="330,80 440,70 430,210 320,220"
-                    fill="#d97706"
-                    fillOpacity="0.25"
-                    stroke="#b45309"
-                    strokeWidth="1.5"
-                    className="cursor-pointer"
-                    onClick={() => setSelectedParcel('128/1')}
-                  />
-                  <text x="350" y="150" fill="#92400e" fontSize="12" fontWeight="bold">
-                    Survey 128
-                  </text>
-                </g>
-              )}
-
-              {/* Road Network */}
-              {activeLayers.infrastructure && (
-                <g>
-                  <path
-                    d="M 80,250 Q 340,240 660,260"
-                    fill="none"
-                    stroke="#64748b"
-                    strokeWidth="7"
-                    strokeLinecap="round"
-                  />
-                  <text x="360" y="275" fill="#475569" fontSize="11" fontWeight="bold">
-                    NH-44 Corridor
-                  </text>
-                </g>
-              )}
-
-              {/* Government Property (School & Panchayat) */}
-              {activeLayers.govtAssets && (
-                <g>
-                  <polygon
-                    points="210,260 430,250 410,380 190,360"
-                    fill="#6366f1"
-                    fillOpacity="0.25"
-                    stroke="#4338ca"
-                    strokeWidth="1.5"
-                    className="cursor-pointer"
-                    onClick={() => setSelectedParcel('129/A')}
-                  />
-                  <text x="260" y="320" fill="#3730a3" fontSize="12" fontWeight="bold">
-                    Survey 129 (Gram Panchayat)
-                  </text>
-                </g>
-              )}
-            </svg>
-          </div>
-
-          {/* Map Compass HUD */}
-          <div className="absolute bottom-3 right-3 bg-zinc-900/80 backdrop-blur-md text-white px-3 py-1.5 rounded-xl text-xs font-mono flex items-center gap-2 border border-white/10">
-            <Navigation className="w-3.5 h-3.5 text-emerald-400 rotate-45" />
-            <span>N 13.0624° E 77.5912°</span>
-          </div>
-        </div>
-
-        {/* Right Column: Selected Parcel Inspector (lg:col-span-3) */}
-        <div className="lg:col-span-3 bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-sm p-4 space-y-4 flex flex-col">
-          <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-2.5">
-            <h3 className="font-extrabold text-xs text-zinc-800 dark:text-zinc-200 uppercase tracking-wider flex items-center gap-1.5">
-              <FileText className="w-4 h-4 text-emerald-700" />
-              Parcel Inspector
-            </h3>
-            <span className="text-[10px] bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300 font-bold px-2 py-0.5 rounded-full">
-              Flagged
-            </span>
-          </div>
-
-          <div className="space-y-3 text-xs flex-1">
-            <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700 space-y-2">
-              <div className="flex justify-between">
-                <span className="text-zinc-500">Survey Number:</span>
-                <span className="font-bold text-zinc-900 dark:text-white font-mono">127/3</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500">Record ID:</span>
-                <span className="font-bold text-emerald-700 dark:text-emerald-400 font-mono">KA-1273</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500">Area:</span>
-                <span className="font-bold text-zinc-900 dark:text-white">2.48 Hectares</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500">Classification:</span>
-                <span className="font-semibold text-emerald-700 dark:text-emerald-400">Agriculture (Irrigated)</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500">Owner (Bhoomi):</span>
-                <span className="font-bold text-zinc-900 dark:text-white">Ramesh Kumar Gowda</span>
-              </div>
+          {/* Right: Selected Parcel Details Panel */}
+          <div className="lg:col-span-3 bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-sm p-4 space-y-4 flex flex-col">
+            <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-2.5">
+              <h3 className="font-bold text-xs text-zinc-800 dark:text-zinc-200 uppercase tracking-wider flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-emerald-700" />
+                Selected Land Parcel
+              </h3>
             </div>
 
-            {/* Cryptographic Alert Warning */}
-            <div className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 space-y-1.5">
-              <div className="flex items-center gap-1.5 text-red-800 dark:text-red-300 font-bold">
-                <ShieldAlert className="w-4 h-4 text-red-600" />
-                <span>Integrity Mismatch</span>
-              </div>
-              <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                State SHA-256 root differs from consortium Block #1049281.
-              </p>
-            </div>
-          </div>
+            {activeParcel ? (
+              <div className="space-y-4 flex-1 text-xs">
+                <div className="p-3 bg-zinc-50 dark:bg-zinc-800/50 rounded-2xl space-y-2 border border-zinc-100 dark:border-zinc-800">
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Land ID:</span>
+                    <span className="font-mono font-bold text-zinc-900 dark:text-white">{activeParcel.id}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Survey Number:</span>
+                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{activeParcel.surveyNo}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Village / Taluk:</span>
+                    <span className="font-medium text-zinc-800 dark:text-zinc-200">{activeParcel.villageName}, {activeParcel.taluk}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Land Area:</span>
+                    <span className="font-semibold text-zinc-800 dark:text-zinc-200">{activeParcel.areaHa} Hectares</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Land Type:</span>
+                    <span className="font-semibold text-zinc-800 dark:text-zinc-200">{activeParcel.landType}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Acquisition:</span>
+                    <span className={`font-bold ${activeParcel.acquisitionStatus === 'Acquired' ? 'text-red-600' : 'text-emerald-600'}`}>
+                      {activeParcel.acquisitionStatus}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Verification:</span>
+                    <span className="font-bold text-emerald-600">{activeParcel.verificationStatus}</span>
+                  </div>
+                </div>
 
-          <div className="space-y-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
-            <button
-              onClick={() => {
-                setSelectedRecord(mockLandRecords[0]);
-                navigateTo('blockchain_verification');
-              }}
-              className="w-full py-2 rounded-xl bg-red-700 hover:bg-red-600 text-white text-xs font-bold transition-colors shadow-xs"
-            >
-              Verify Blockchain Proof →
-            </button>
-            <button
-              onClick={() => {
-                setSelectedRecord(mockLandRecords[0]);
-                navigateTo('record_details');
-              }}
-              className="w-full py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-semibold transition-colors"
-            >
-              View Full Record Details
-            </button>
+                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/30 rounded-2xl border border-emerald-200 dark:border-emerald-800/50 space-y-1">
+                  <span className="font-semibold text-emerald-900 dark:text-emerald-200 block">Cryptographic Hash</span>
+                  <p className="font-mono text-[10px] text-emerald-700 dark:text-emerald-400 break-all">{activeParcel.currentHash}</p>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setSelectedRecord(activeParcel);
+                    navigateTo('record_details');
+                  }}
+                  className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl font-semibold transition-colors flex items-center justify-center gap-2 shadow-xs"
+                >
+                  <span>View Full Record →</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-zinc-400">
+                <MapPin className="w-8 h-8 mb-2 opacity-50" />
+                <p className="text-xs">Click a map marker or select a record from the list to view parcel details.</p>
+              </div>
+            )}
           </div>
         </div>
-      </div>
+      ) : (
+        /* List View Fallback */
+        <div className="bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-base text-zinc-900 dark:text-white">Land Records List (Map Fallback Mode)</h3>
+            <span className="text-xs text-zinc-500">{filteredRecords.length} records found</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-zinc-50 dark:bg-zinc-800/50 border-b border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
+                  <th className="p-3">Land ID</th>
+                  <th className="p-3">Survey No</th>
+                  <th className="p-3">Village / Taluk</th>
+                  <th className="p-3">Area (Ha)</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Acquisition</th>
+                  <th className="p-3">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800 text-sm">
+                {filteredRecords.map((rec) => (
+                  <tr key={rec.id} className="hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 transition-colors">
+                    <td className="p-3 font-mono font-medium text-emerald-700 dark:text-emerald-400">{rec.id}</td>
+                    <td className="p-3 font-mono font-bold text-zinc-900 dark:text-white">{rec.surveyNo}</td>
+                    <td className="p-3 text-zinc-700 dark:text-zinc-300">{rec.villageName}, {rec.taluk}</td>
+                    <td className="p-3 text-zinc-600 dark:text-zinc-400">{rec.areaHa}</td>
+                    <td className="p-3">
+                      <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                        {rec.status}
+                      </span>
+                    </td>
+                    <td className="p-3">
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${rec.acquisitionStatus === 'Acquired' ? 'bg-red-100 text-red-800' : 'bg-zinc-100 text-zinc-800'}`}>
+                        {rec.acquisitionStatus}
+                      </span>
+                    </td>
+                    <td className="p-3">
+                      <button
+                        onClick={() => {
+                          setSelectedRecord(rec);
+                          navigateTo('record_details');
+                        }}
+                        className="text-xs bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium hover:bg-emerald-600 transition-colors"
+                      >
+                        View Details
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

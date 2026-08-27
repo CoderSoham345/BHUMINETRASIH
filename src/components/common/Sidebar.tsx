@@ -108,6 +108,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           icon: FileSpreadsheet,
           roles: ['officer'],
         },
+        {
+          id: 'dataset_inspection',
+          label: 'Dataset Inspection & Quality',
+          icon: Database,
+          badge: '94.2% Quality',
+          badgeColor: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
+        },
       ],
     },
     {

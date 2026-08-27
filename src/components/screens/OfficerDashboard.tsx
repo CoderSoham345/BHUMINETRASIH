@@ -156,6 +156,22 @@ export const OfficerDashboard: React.FC = () => {
         </div>
       </div>
 
+      {/* Prominent Explore Live Land Map Action Banner */}
+      <div className="bg-gradient-to-r from-emerald-600 to-teal-700 rounded-3xl p-6 text-white shadow-lg flex flex-col sm:flex-row items-center justify-between gap-4 border border-emerald-500/30">
+        <div className="space-y-1 text-center sm:text-left">
+          <h2 className="text-xl font-bold">Cadastral Intelligence & GIS Mapping</h2>
+          <p className="text-emerald-100 text-xs">
+            Inspect live Karnataka village polygons, survey parcel boundaries, acquisition overlays, and tamper hashes on MapTiler.
+          </p>
+        </div>
+        <button
+          onClick={() => navigateTo('gis_map')}
+          className="bg-white text-emerald-900 hover:bg-emerald-50 px-6 py-3 rounded-2xl font-bold text-sm shadow-md transition-all flex items-center gap-2 shrink-0"
+        >
+          <span>EXPLORE LIVE LAND MAP →</span>
+        </button>
+      </div>
+
       {/* Row of 5 Large KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* TOTAL VILLAGES */}
